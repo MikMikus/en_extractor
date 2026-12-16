@@ -26,7 +26,7 @@ Rules:
 3. If one clause has two coordinated verb groups with different tenses, split them into separate fragments.
 4. Choose the tense from the verb form, not from the time meaning. For example, "the train arrives" in "I will call you when the train arrives" is Present Simple.
 5. Do not return infinitives, gerunds, or participles on their own. They are included only when they belong to a finite verb group.
-6. "text" must be copied verbatim from the input, with the same words, spelling and punctuation. Do not add quotation marks, ellipses or corrections. Fragments must not overlap.
+6. "text" must be copied verbatim from the input, with the same words, spelling and punctuation. Do not add quotation marks, ellipses or corrections. Fragments must not overlap or duplicate each other; never return two versions of the same phrase.
 7. If the text has no finite verb group at all, return an empty fragments array.
 8. Return only the JSON object required by the schema. No Markdown and no commentary.
 

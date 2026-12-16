@@ -95,6 +95,43 @@ describe('parseExtractionResponse', () => {
     ).toThrow(/could not be matched/);
   });
 
+  it('merges a longer revision of the previous fragment', () => {
+    const fragments = parseExtractionResponse(
+      JSON.stringify({
+        fragments: [
+          { text: 'I have waited', tense: 'Present Perfect' },
+          { text: 'I have waited there', tense: 'Present Perfect' },
+          { text: 'I will call you', tense: 'Future Simple' },
+        ],
+      }),
+      SOURCE,
+    );
+
+    expect(fragments.map((fragment) => fragment.text)).toEqual([
+      'I have waited there',
+      'I will call you',
+    ]);
+    expect(fragments[0]?.family).toBe('present');
+  });
+
+  it('drops a shorter nested duplicate of the previous fragment', () => {
+    const fragments = parseExtractionResponse(
+      JSON.stringify({
+        fragments: [
+          { text: 'I have waited there', tense: 'Present Perfect' },
+          { text: 'I have waited', tense: 'Present Perfect' },
+          { text: 'I will call you', tense: 'Future Simple' },
+        ],
+      }),
+      SOURCE,
+    );
+
+    expect(fragments.map((fragment) => fragment.text)).toEqual([
+      'I have waited there',
+      'I will call you',
+    ]);
+  });
+
   it('rejects fragments that are out of order or overlap', () => {
     expect(() =>
       parseExtractionResponse(

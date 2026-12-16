@@ -8,6 +8,7 @@ import {
   EXTRACTION_SCHEMA_STRING,
   getTenseFamily,
   isTenseLabel,
+  type TenseLabel,
 } from './taxonomy';
 import type { TenseFragment } from './types';
 
@@ -87,7 +88,7 @@ export async function analyzeText(
         { role: 'assistant', content },
         {
           role: 'user',
-          content: `That answer could not be used: ${reason} Return the corrected JSON object. Every "text" value must be copied verbatim from the input and the fragments must stay in input order.`,
+          content: `That answer could not be used: ${reason} Return the corrected JSON object. Every "text" value must be copied verbatim from the input, the fragments must stay in input order, and they must not overlap or duplicate each other.`,
         },
       ];
       continue;
@@ -111,8 +112,10 @@ export async function analyzeText(
 
 /**
  * Validates a structured-output response and maps every fragment back to an
- * exact [start, end) slice of the source text. Fragments must appear in order
- * and must not overlap.
+ * exact [start, end) slice of the source text. Fragments must appear in order.
+ * Small models sometimes return the same phrase twice (a short version and a
+ * longer revision); such overlapping duplicates of the previous fragment are
+ * merged into the longer slice or dropped when nested.
  */
 export function parseExtractionResponse(
   content: string,
@@ -156,24 +159,69 @@ export function parseExtractionResponse(
       );
     }
 
-    const range = locateFragment(sourceText, text.trim(), cursor);
+    const quote = text.trim();
+    const range = locateFragment(sourceText, quote, cursor);
+
     if (range === null) {
+      const anywhere = locateFragment(sourceText, quote, 0);
+      const last = fragments[fragments.length - 1];
+
+      if (anywhere !== null && last !== undefined) {
+        const [prevStart, prevEnd] = last.range;
+        const [start, end] = anywhere;
+        const overlapsLast = start <= prevEnd && end >= prevStart;
+
+        if (overlapsLast) {
+          // A shorter or identical re-statement of the previous fragment.
+          if (start >= prevStart && end <= prevEnd) {
+            continue;
+          }
+
+          // A revision that extends the previous fragment: replace it with
+          // the union so the model's final wording wins.
+          const mergedRange: [number, number] = [
+            Math.min(prevStart, start),
+            Math.max(prevEnd, end),
+          ];
+          const beforeLast = fragments[fragments.length - 2];
+          if (
+            beforeLast === undefined ||
+            mergedRange[0] >= beforeLast.range[1]
+          ) {
+            fragments[fragments.length - 1] = makeFragment(
+              sourceText,
+              mergedRange,
+              tense,
+            );
+            cursor = mergedRange[1];
+            continue;
+          }
+        }
+      }
+
       throw new ExtractionError(
         `Fragment ${index + 1} ("${preview(text)}") could not be matched to the input text in order.`,
       );
     }
 
-    const [start, end] = range;
-    fragments.push({
-      text: sourceText.slice(start, end),
-      range,
-      tense,
-      family: getTenseFamily(tense),
-    });
-    cursor = end;
+    fragments.push(makeFragment(sourceText, range, tense));
+    cursor = range[1];
   }
 
   return fragments;
+}
+
+function makeFragment(
+  sourceText: string,
+  range: [number, number],
+  tense: TenseLabel,
+): TenseFragment {
+  return {
+    text: sourceText.slice(range[0], range[1]),
+    range,
+    tense,
+    family: getTenseFamily(tense),
+  };
 }
 
 function locateFragment(
