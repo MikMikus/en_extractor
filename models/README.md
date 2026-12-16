@@ -2,7 +2,8 @@
 
 Model files are **not** committed to this repository.
 
-Place the files of `mlc-ai/Qwen3-4B-q4f16_1-MLC` in:
+Place the files of `mlc-ai/Qwen3-4B-q4f16_1-MLC` and the matching WebGPU WASM
+runtime in:
 
 ```text
 models/Qwen3-4B-q4f16_1-MLC/

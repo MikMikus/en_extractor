@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { checkLocalModel } from './checkModel';
 import {
+  MODEL_RUNTIME_FILE,
   MODEL_TOKENIZER_FILES,
 } from './modelConfig';
 
@@ -9,14 +10,16 @@ const BASE_URL = '/models/test-model';
 interface FakeModel {
   config?: string | null;
   ndarrayCache?: string | null;
-  tokenizerFiles?: string[];
+  staticFiles?: string[];
   shards?: Record<string, number>;
   headStatus?: Record<string, number>;
   omitContentLength?: boolean;
 }
 
+const DEFAULT_STATIC_FILES = [...MODEL_TOKENIZER_FILES, MODEL_RUNTIME_FILE];
+
 function createFetch(model: FakeModel) {
-  const tokenizerFiles = new Set(model.tokenizerFiles ?? MODEL_TOKENIZER_FILES);
+  const staticFiles = new Set(model.staticFiles ?? DEFAULT_STATIC_FILES);
   const shards = model.shards ?? { 'params_shard_0.bin': 100 };
 
   return async (input: string, init?: RequestInit): Promise<Response> => {
@@ -58,7 +61,7 @@ function createFetch(model: FakeModel) {
         return new Response(null, { status: 200, headers });
       }
 
-      if (tokenizerFiles.has(path)) {
+      if (staticFiles.has(path)) {
         return new Response(null, { status: 200 });
       }
 
@@ -93,7 +96,7 @@ describe('checkLocalModel', () => {
 
     expect(status).toEqual({
       state: 'ready',
-      fileCount: 8,
+      fileCount: 9,
       totalBytes: 350,
     });
   });
@@ -147,13 +150,28 @@ describe('checkLocalModel', () => {
       BASE_URL,
       createFetch({
         config: '{}',
-        tokenizerFiles: ['tokenizer.json'],
+        staticFiles: ['tokenizer.json', MODEL_RUNTIME_FILE],
       }),
     );
 
     expect(status).toEqual({
       state: 'incomplete',
       missing: ['tokenizer_config.json', 'vocab.json', 'merges.txt'],
+    });
+  });
+
+  it('reports a missing WebGPU runtime file as incomplete', async () => {
+    const status = await checkLocalModel(
+      BASE_URL,
+      createFetch({
+        config: '{}',
+        staticFiles: [...MODEL_TOKENIZER_FILES],
+      }),
+    );
+
+    expect(status).toEqual({
+      state: 'incomplete',
+      missing: [MODEL_RUNTIME_FILE],
     });
   });
 

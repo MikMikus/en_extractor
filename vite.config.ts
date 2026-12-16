@@ -3,8 +3,14 @@ import react from '@vitejs/plugin-react';
 import sirv from 'sirv';
 import { defineConfig } from 'vitest/config';
 import type { Plugin } from 'vite';
+import { MODEL_ID } from './src/model/modelConfig.ts';
 
 const modelsDirectory = fileURLToPath(new URL('./models', import.meta.url));
+
+// WebLLM appends `/resolve/main/` to model URLs that do not already look like
+// Hugging Face resolve URLs. The engine therefore requests
+// `/models/<id>/resolve/main/<file>`; map that back to the flat local folder.
+const WEBLLM_RESOLVE_PREFIX = `/${MODEL_ID}/resolve/main/`;
 
 /**
  * Serves `/models/*` from the project-level `models/` folder in both dev and
@@ -28,6 +34,12 @@ function localModelsPlugin(): Plugin {
     request: Parameters<typeof serve>[0],
     response: Parameters<typeof serve>[1],
   ) => {
+    const requestUrl = request.url ?? '/';
+
+    if (requestUrl.startsWith(WEBLLM_RESOLVE_PREFIX)) {
+      request.url = `/${MODEL_ID}/${requestUrl.slice(WEBLLM_RESOLVE_PREFIX.length)}`;
+    }
+
     serve(request, response, () => {
       response.statusCode = 404;
       response.setHeader('Content-Type', 'text/plain; charset=utf-8');

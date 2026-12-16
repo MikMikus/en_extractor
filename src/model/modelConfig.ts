@@ -28,3 +28,13 @@ export const MODEL_TOKENIZER_FILES = [
   'vocab.json',
   'merges.txt',
 ] as const;
+
+/**
+ * WebGPU runtime (WASM) matched to @mlc-ai/web-llm 0.2.89's prebuilt record for
+ * this model. `modelConfig.test.ts` asserts that this file name and source URL
+ * still match the installed WebLLM package.
+ */
+export const MODEL_RUNTIME_FILE = 'Qwen3-4B-q4f16_1_cs1k-webgpu.wasm';
+export const MODEL_RUNTIME_BYTES = 6_874_869;
+export const MODEL_RUNTIME_SOURCE_URL =
+  'https://raw.githubusercontent.com/mlc-ai/binary-mlc-llm-libs/main/web-llm-models/v0_2_87/base/Qwen3-4B-q4f16_1_cs1k-webgpu.wasm';

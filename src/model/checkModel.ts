@@ -1,5 +1,7 @@
 import {
   MODEL_METADATA_FILES,
+  MODEL_RUNTIME_BYTES,
+  MODEL_RUNTIME_FILE,
   MODEL_TOKENIZER_FILES,
 } from './modelConfig';
 import { parseModelManifest, type ModelManifest } from './modelFiles';
@@ -60,11 +62,20 @@ export async function checkLocalModel(
       manifest = parseModelManifest(parsed);
     }
 
+    const runtimeAndTokenizerChecks: Array<{
+      path: string;
+      bytes?: number;
+    }> = [
+      ...MODEL_TOKENIZER_FILES.map((path) => ({ path })),
+      { path: MODEL_RUNTIME_FILE, bytes: MODEL_RUNTIME_BYTES },
+    ];
+
     const checks: Array<() => Promise<string | null>> =
-      MODEL_TOKENIZER_FILES.map((file) => async () =>
-        (await probeFile(fetchFn, joinUrl(baseUrl, file))) === 'ok'
+      runtimeAndTokenizerChecks.map((file) => async () =>
+        (await probeFile(fetchFn, joinUrl(baseUrl, file.path), file.bytes)) ===
+        'ok'
           ? null
-          : file,
+          : file.path,
       );
 
     if (manifest !== null) {
@@ -99,7 +110,7 @@ export async function checkLocalModel(
       state: 'ready',
       fileCount:
         MODEL_METADATA_FILES.length +
-        MODEL_TOKENIZER_FILES.length +
+        runtimeAndTokenizerChecks.length +
         manifest.shards.length,
       totalBytes: manifest.totalBytes,
     };

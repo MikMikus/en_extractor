@@ -1,32 +1,95 @@
 import { useState, type FormEvent } from 'react';
+import {
+  isEngineReady,
+  loadLocalEngine,
+} from '../engine/modelEngine';
+import { analyzeText } from '../tense/analyze';
+import { MAX_INPUT_CHARS } from '../tense/prompt';
+import type { TenseFragment } from '../tense/types';
+import { AnnotatedText } from './AnnotatedText';
+import { TenseTimeline } from './TenseTimeline';
 
 const EXAMPLE_TEXT =
   'Yesterday I walked to the station. I have waited there for twenty minutes, and I will call you when the train arrives.';
 
-const TIMELINE_POINTS = [
-  { id: 'past', label: 'Past', hint: 'What already happened' },
-  { id: 'present', label: 'Present', hint: 'What is true now' },
-  { id: 'future', label: 'Future', hint: 'What is still ahead' },
-] as const;
+type RunState =
+  | { status: 'idle' }
+  | { status: 'loading-model'; progress: number; text: string }
+  | { status: 'analyzing' }
+  | { status: 'success'; fragments: TenseFragment[]; sourceText: string }
+  | { status: 'error'; stage: 'model' | 'analysis'; message: string };
 
 export function TenseWorkspace() {
   const [text, setText] = useState('');
-  const [showMilestoneNotice, setShowMilestoneNotice] = useState(false);
+  const [run, setRun] = useState<RunState>({ status: 'idle' });
 
   const trimmedLength = text.trim().length;
+  const busy = run.status === 'loading-model' || run.status === 'analyzing';
 
   function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (trimmedLength === 0) {
+
+    if (trimmedLength === 0 || busy) {
       return;
     }
-    setShowMilestoneNotice(true);
+
+    void runAnalysis(text);
+  }
+
+  async function runAnalysis(input: string) {
+    let stage: 'model' | 'analysis' = 'analysis';
+
+    try {
+      let engine;
+
+      if (isEngineReady()) {
+        setRun({ status: 'analyzing' });
+        engine = await loadLocalEngine();
+      } else {
+        stage = 'model';
+        setRun({
+          status: 'loading-model',
+          progress: 0,
+          text: 'Preparing Qwen3 4B for local inference…',
+        });
+        engine = await loadLocalEngine((progress) => {
+          setRun({
+            status: 'loading-model',
+            progress: progress.progress,
+            text: progress.text,
+          });
+        });
+        stage = 'analysis';
+        setRun({ status: 'analyzing' });
+      }
+
+      const fragments = await analyzeText(engine, input);
+      setRun({ status: 'success', fragments, sourceText: input });
+    } catch (error) {
+      setRun({
+        status: 'error',
+        stage,
+        message:
+          error instanceof Error
+            ? error.message
+            : 'An unexpected error stopped the analysis.',
+      });
+    }
   }
 
   function handleTextChange(value: string) {
     setText(value);
-    setShowMilestoneNotice(false);
+    if (run.status !== 'idle') {
+      setRun({ status: 'idle' });
+    }
   }
+
+  const actionLabel =
+    run.status === 'loading-model'
+      ? 'Loading model…'
+      : run.status === 'analyzing'
+        ? 'Analyzing…'
+        : 'Analyze text';
 
   return (
     <section className="workspace" aria-labelledby="workspace-heading">
@@ -34,20 +97,25 @@ export function TenseWorkspace() {
         <p className="eyebrow eyebrow--accent">Workspace</p>
         <h2 id="workspace-heading">Paste an English text</h2>
         <p className="section-intro">
-          The finished app will break the text into fragments, name each tense
-          and place it on the timeline below. The local engine is not connected
-          in this foundation milestone yet.
+          Qwen3 4B reads the text locally, finds every finite verb group and
+          places it on the timeline below. Your first analysis loads the model
+          into GPU memory; later runs reuse it.
         </p>
       </div>
 
       <div className="workspace-grid">
-        <form className="editor-card" onSubmit={handleSubmit}>
+        <form
+          className="editor-card"
+          onSubmit={handleSubmit}
+          aria-busy={busy}
+        >
           <div className="editor-card__header">
             <label htmlFor="source-text">English text</label>
             <button
               type="button"
               className="text-button"
               onClick={() => handleTextChange(EXAMPLE_TEXT)}
+              disabled={busy}
             >
               Use an example
             </button>
@@ -61,11 +129,14 @@ export function TenseWorkspace() {
             placeholder="Type or paste a few English sentences here…"
             spellCheck="true"
             rows={10}
+            maxLength={MAX_INPUT_CHARS}
+            disabled={busy}
           />
 
           <div className="editor-card__footer">
             <span className="character-count" aria-live="polite">
-              {text.length} {text.length === 1 ? 'character' : 'characters'}
+              {text.length.toLocaleString('en-US')} /{' '}
+              {MAX_INPUT_CHARS.toLocaleString('en-US')} characters
             </span>
             <div className="editor-card__actions">
               {text.length > 0 && (
@@ -73,6 +144,7 @@ export function TenseWorkspace() {
                   type="button"
                   className="button button--ghost"
                   onClick={() => handleTextChange('')}
+                  disabled={busy}
                 >
                   Clear
                 </button>
@@ -80,9 +152,9 @@ export function TenseWorkspace() {
               <button
                 type="submit"
                 className="button button--primary"
-                disabled={trimmedLength === 0}
+                disabled={trimmedLength === 0 || busy}
               >
-                Analyze text
+                {actionLabel}
               </button>
             </div>
           </div>
@@ -90,51 +162,112 @@ export function TenseWorkspace() {
 
         <aside className="timeline-card" aria-labelledby="timeline-heading">
           <div className="timeline-card__header">
-            <p className="eyebrow">Result preview</p>
+            <p className="eyebrow">Result</p>
             <h3 id="timeline-heading">Tense timeline</h3>
           </div>
 
-          <ol className="timeline" aria-label="Tense timeline from past to future">
-            {TIMELINE_POINTS.map((point) => (
-              <li key={point.id} className={`timeline__point timeline__point--${point.id}`}>
-                <span className="timeline__dot" aria-hidden="true" />
-                <span className="timeline__label">{point.label}</span>
-                <span className="timeline__hint">{point.hint}</span>
-              </li>
-            ))}
-          </ol>
+          <TenseTimeline
+            fragments={run.status === 'success' ? run.fragments : null}
+          />
 
-          <div className="timeline-card__empty">
-            <p className="timeline-card__empty-title">
-              {showMilestoneNotice
-                ? 'Waiting for the extraction engine'
-                : 'No fragments to show yet'}
-            </p>
-            <p>
-              {showMilestoneNotice
-                ? 'Your text was not sent anywhere and was not analysed. Once the engine is connected, each fragment will be pinned between Past and Future.'
-                : 'Analysed fragments will appear along this axis, grouped by tense family.'}
-            </p>
-          </div>
+          {run.status !== 'success' && (
+            <div className="timeline-card__empty">
+              <p className="timeline-card__empty-title">
+                {busy ? 'Analysis in progress' : 'No fragments to show yet'}
+              </p>
+              <p>
+                {busy
+                  ? 'Extracted clauses will appear under Past, Present or Future as soon as the model finishes.'
+                  : 'Once you analyse a text, each finite verb group will appear under its tense family.'}
+              </p>
+            </div>
+          )}
         </aside>
       </div>
 
-      {showMilestoneNotice && (
-        <div className="milestone-notice" role="status" aria-live="polite">
-          <div className="milestone-notice__mark" aria-hidden="true">
-            i
-          </div>
-          <div>
-            <h3>Analysis is not connected yet</h3>
-            <p>
-              The local model and WebGPU checks passed, so the foundation is
-              ready. This build does not run Qwen or extract tenses yet, and no
-              result was generated for your text. The prompt and extraction
-              pipeline are the next milestone.
-            </p>
+      {(run.status === 'loading-model' ||
+        run.status === 'analyzing' ||
+        run.status === 'error') && (
+        <div
+          className={`run-status run-status--${run.status}`}
+          role={run.status === 'error' ? 'alert' : 'status'}
+          aria-live="polite"
+        >
+          {run.status !== 'error' && (
+            <span className="spinner" aria-hidden="true" />
+          )}
+
+          <div className="run-status__body">
+            {run.status === 'loading-model' && (
+              <>
+                <h3>Loading Qwen3 4B in your browser</h3>
+                <p>
+                  The first run copies the model into browser cache and GPU
+                  memory. This can take a minute; later analyses start almost
+                  immediately.
+                </p>
+                <ProgressBar progress={run.progress} />
+                <p className="run-status__detail">{run.text}</p>
+              </>
+            )}
+
+            {run.status === 'analyzing' && (
+              <>
+                <h3>Analysing your text</h3>
+                <p>
+                  Qwen is finding finite verb groups and assigning tenses
+                  through a schema-constrained JSON response. This can take a
+                  few seconds on the first run.
+                </p>
+                <ProgressBar />
+              </>
+            )}
+
+            {run.status === 'error' && (
+              <>
+                <h3>
+                  {run.stage === 'model'
+                    ? 'The local model could not be loaded'
+                    : 'The text could not be analysed'}
+                </h3>
+                <p>{run.message}</p>
+                <p className="run-status__hint">
+                  Check that <code>models/Qwen3-4B-q4f16_1-MLC/</code> is
+                  complete, then try again. If the model was running out of GPU
+                  memory, close other GPU-heavy tabs or restart the browser.
+                </p>
+              </>
+            )}
           </div>
         </div>
       )}
+
+      {run.status === 'success' && (
+        <AnnotatedText sourceText={run.sourceText} fragments={run.fragments} />
+      )}
     </section>
+  );
+}
+
+function ProgressBar({ progress }: { progress?: number }) {
+  const determinate = typeof progress === 'number';
+  const percent = determinate
+    ? Math.round(Math.min(1, Math.max(0, progress)) * 100)
+    : null;
+
+  return (
+    <div
+      className={`progress${determinate ? '' : ' progress--indeterminate'}`}
+      role="progressbar"
+      aria-label={determinate ? 'Model loading progress' : 'Analysis progress'}
+      aria-valuemin={0}
+      aria-valuemax={100}
+      aria-valuenow={percent ?? undefined}
+    >
+      <span
+        className="progress__bar"
+        style={percent === null ? undefined : { width: `${percent}%` }}
+      />
+    </div>
   );
 }

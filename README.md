@@ -1,21 +1,16 @@
 # English Tense Extractor
 
-A local-first web app that will read an English text, split it into fragments,
-name the grammatical tense of each fragment and place it on a timeline from
+A local-first web app that reads an English text, splits it into fragments,
+names the grammatical tense of each fragment and places it on a timeline from
 **past** through **present** to **future**.
 
-The intended engine is [WebLLM](https://github.com/mlc-ai/web-llm) running the
+The engine is [WebLLM](https://github.com/mlc-ai/web-llm) running the
 **Qwen3 4B** model (`Qwen3-4B-q4f16_1-MLC`) directly in the browser with
-WebGPU. There is no backend and no account: text is meant to stay on the
-user's device.
-
-> **Current milestone: project foundation.**  
-> This version contains the application shell, local model installation,
-> readiness checks and the documented build/run workflow. The extraction
-> engine is **not connected yet**: when the model and WebGPU are available, the
-> workspace opens, but choosing **Analyze text** shows an explicit notice and
-> does not produce tense results. The example on the landing page is labelled
-> as an illustration for the same reason.
+WebGPU. There is no backend and no account: the model weights, the WASM runtime
+and the text all stay on the user's device. The model loads lazily on the first
+click of **Analyze text**; results are forced through grammar-constrained JSON
+structured output, validated against the source text, and retried once when a
+fragment cannot be mapped back to the input.
 
 ---
 
@@ -48,6 +43,9 @@ Then open the URL printed by Vite (by default
 What you should see:
 
 - If the model is present and WebGPU works, the **Workspace** section appears.
+  Paste an English text (or choose **Use an example**) and select **Analyze
+  text**. The first run loads the model into GPU memory with a progress bar;
+  later runs reuse the same engine.
 - If the model is absent, the page shows **Local model not found** with the
   expected folder and download instructions.
 - If the browser has no usable WebGPU adapter, a separate notice explains what
@@ -68,7 +66,7 @@ The model is not shipped with this repository. It must be downloaded into
 | Source | [`mlc-ai/Qwen3-4B-q4f16_1-MLC`](https://huggingface.co/mlc-ai/Qwen3-4B-q4f16_1-MLC) |
 | Format | MLC / WebLLM prebuilt model |
 | Weights | 4-bit quantized |
-| Download size | about 2.3 GB (2.1 GiB) |
+| Download size | about 2.3 GB (2.1 GiB) of weights plus a 6.6 MB WASM runtime |
 
 **About the `q4f16_1` name:** the `q4` part means the model weights are
 quantized to 4 bits. The `f16` part refers to the precision of activations and
@@ -89,8 +87,15 @@ models/
     ├── tokenizer.json
     ├── tokenizer_config.json
     ├── vocab.json
-    └── merges.txt
+    ├── merges.txt
+    └── Qwen3-4B-q4f16_1_cs1k-webgpu.wasm
 ```
+
+`Qwen3-4B-q4f16_1_cs1k-webgpu.wasm` is the WebGPU runtime matched to
+`@mlc-ai/web-llm` 0.2.89's prebuilt record for this model. It is served from
+the same local folder as the weights, so inference needs no network access.
+`src/model/modelConfig.test.ts` checks that the runtime file name and source
+URL still match the installed WebLLM package.
 
 The files must sit **directly** inside `models/Qwen3-4B-q4f16_1-MLC/`. Do not
 add an extra folder level (for example
@@ -105,10 +110,10 @@ tracked. Never commit the weights.
 npm run model:download
 ```
 
-The script downloads the official files from Hugging Face into
-`models/Qwen3-4B-q4f16_1-MLC/`. It is safe to run again after an interruption:
-files that already have the correct size are skipped and only missing or
-incomplete files are fetched.
+The script downloads the official files from Hugging Face plus the matching
+WASM runtime into `models/Qwen3-4B-q4f16_1-MLC/`. It is safe to run again after
+an interruption: files that already have the correct size are skipped and only
+missing or incomplete files are fetched.
 
 Useful variants:
 
@@ -145,12 +150,40 @@ the metadata, tokenizer files and every weight shard listed in
 ### How the model is served
 
 - `npm run dev` and `npm run preview` expose the project-level `models/` folder
-  at `/models/…`. The app reads the model from
-  `/models/Qwen3-4B-q4f16_1-MLC/`.
+  at `/models/…`. The readiness check reads the flat paths
+  `/models/Qwen3-4B-q4f16_1-MLC/<file>`.
+- WebLLM itself expects a Hugging Face style `/resolve/main/` suffix, so the
+  engine URL is `/models/Qwen3-4B-q4f16_1-MLC/resolve/main/`. The Vite
+  middleware maps that prefix back to the flat local folder (and serves the
+  WASM runtime from `/models/Qwen3-4B-q4f16_1-MLC/<runtime>.wasm`).
 - During `npm run build` the model is **not** copied into `dist/`; it stays
   outside the bundle and repository history.
 - Unknown paths below `/models/` return HTTP 404, so a missing file is never
   mistaken for the app's HTML page.
+
+### How the analysis works
+
+1. **Prompt** (`src/tense/prompt.ts`): a fixed system prompt defines the 12
+   allowed tense labels, the rules for finite verb groups and a few examples.
+   The user message wraps the input in `<text>` markers. Input is limited to
+   `4000` characters and output to `1600` tokens so the request fits the
+   model's 4K context window.
+2. **Structured output** (`src/tense/analyze.ts`): the chat request sets
+   `response_format: { type: 'json_object', schema }`, `temperature: 0`,
+   `extra_body: { enable_thinking: false }`. The JSON Schema forces the shape
+   `{ "fragments": [{ "text": string, "tense": enum }] }`, so an unknown tense
+   label cannot be sampled.
+3. **Validation**: every returned fragment must be copied verbatim from the
+   input (whitespace and capitalisation differences are tolerated), appear in
+   input order and not overlap. The parser maps each fragment to a
+   `[start, end)` range in the original text and derives its past / present /
+   future family from the label.
+4. **Retry**: if a fragment cannot be mapped, the model gets one corrective
+   follow-up with its previous answer. A truncated response or an empty
+   fragment list produces a clear on-screen error instead of a retry loop.
+5. **Rendering**: the timeline groups fragments under Past / Present / Future
+   and the source text is shown again with matching colour highlights and
+   tense tags.
 
 ---
 
@@ -192,14 +225,22 @@ Upload the contents of `dist/` to the web root, and make the model available at
 the same origin under:
 
 ```text
-/models/Qwen3-4B-q4f16_1-MLC/
+/models/Qwen3-4B-q4f16_1-MLC/<file>
+/models/Qwen3-4B-q4f16_1-MLC/resolve/main/<file>   # same files via alias
+/models/Qwen3-4B-q4f16_1-MLC/Qwen3-4B-q4f16_1_cs1k-webgpu.wasm
 ```
 
 For example, copy the downloaded model folder to `dist/models/` on the server
 or configure the web server to alias `/models/` to the external model folder.
 The static server must support `HEAD` and byte-range requests for large files;
 the readiness check uses `HEAD` requests with `Content-Length` to verify the
-shards.
+shards, and WebLLM caches files using range requests.
+
+The `/resolve/main/` alias is required because WebLLM rewrites model URLs to
+that shape. On nginx-style servers, rewrite
+`/models/Qwen3-4B-q4f16_1-MLC/resolve/main/(.*)` to
+`/models/Qwen3-4B-q4f16_1-MLC/$1`. Any other static host can be configured
+similarly, or the files can be duplicated under both paths.
 
 ---
 
@@ -222,8 +263,8 @@ shards.
 On load the app performs two independent checks:
 
 1. **Local model** — fetches `mlc-chat-config.json` and `ndarray-cache.json`,
-   reads the expected shard list and checks the tokenizer files and all weight
-   shards with `HEAD` requests.
+   reads the expected shard list and checks the tokenizer files, the WebGPU
+   WASM runtime and all weight shards with `HEAD` requests.
 2. **WebGPU** — verifies that `navigator.gpu` exists and that the browser can
    provide a graphics adapter.
 
@@ -260,9 +301,14 @@ and where it must be placed.
 │   ├── main.tsx                # React entry
 │   ├── styles.css              # All application styles
 │   ├── components/
+│   │   ├── AnnotatedText.tsx   # Source text with coloured tense highlights
 │   │   ├── BlockingNotices.tsx # Missing model / incomplete model / WebGPU UI
 │   │   ├── SetupPanel.tsx      # Prerequisite status cards
-│   │   └── TenseWorkspace.tsx  # Editor, timeline preview and milestone notice
+│   │   ├── TenseTimeline.tsx   # Past / Present / Future result columns
+│   │   └── TenseWorkspace.tsx  # Editor, analysis progress and results
+│   ├── engine/
+│   │   ├── modelEngine.ts      # Lazy WebLLM engine using local model assets
+│   │   └── modelEngine.test.ts
 │   ├── hooks/
 │   │   └── useSetupStatus.ts   # Runs the checks and exposes retry
 │   ├── model/
@@ -272,7 +318,11 @@ and where it must be placed.
 │   │   ├── checkWebGpu.ts      # WebGPU readiness check
 │   │   └── *.test.ts
 │   ├── tense/
-│   │   └── types.ts            # Contract for future extraction results
+│   │   ├── taxonomy.ts         # Tense labels, families and JSON Schema
+│   │   ├── prompt.ts           # System prompt, limits and message builder
+│   │   ├── analyze.ts          # Structured-output request, parser and retry
+│   │   ├── analyze.test.ts
+│   │   └── types.ts            # Fragment result types
 │   └── utils/
 │       └── formatBytes.ts
 ├── vite.config.ts              # React plugin, /models middleware, Vitest config
@@ -332,26 +382,38 @@ Remove whatever is in `models/Qwen3-4B-q4f16_1-MLC/` and run
 files may pass the presence check but cannot run the model.
 (`models/Qwen3-4B-q4f16_1-MLC/` is ignored by git, so deleting it is safe.)
 
+### The analysis fails or reports a fragment mismatch
+
+- Confirm the model folder contains the WASM runtime
+  (`Qwen3-4B-q4f16_1_cs1k-webgpu.wasm`); `npm run model:download` will fetch it
+  if it is missing.
+- Very long or unusual input can push the model past its 4K context. Keep the
+  text under the 4,000-character limit and try shorter sentences.
+- If loading fails with a cache/network error, check the browser console for
+  the failing `/models/...` URL and make sure the `/resolve/main/` alias is
+  served (the Vite dev and preview servers handle this automatically).
+- If loading runs out of GPU memory, close other GPU-heavy tabs or restart the
+  browser, then try again.
+
 ---
 
 ## Privacy
 
-There is no backend, analytics or telemetry. In the current milestone, text
-entered in the workspace is kept only in the page's memory and is not sent
-anywhere. In the finished app the model and the text will be processed locally
-in the browser.
+There is no backend, analytics or telemetry. The model weights, the WASM
+runtime and the entered text are processed locally in the browser and are not
+sent to any server.
 
 ---
 
-## Roadmap
+## Limitations
 
-This milestone intentionally stops at the foundation. Next steps:
-
-1. Pin the WebLLM engine configuration for the local model and load it on
-   demand with progress feedback.
-2. Design and test the prompt that asks Qwen for structured tense fragments.
-3. Parse and validate the model output, with retries or clear failure states
-   for malformed answers.
-4. Pin the returned fragments onto the interactive past / present / future
-   timeline and highlight them in the source text.
-5. Add end-to-end tests with a real model and document GPU/browser limits.
+- **English only**, and the 12 labels cover simple, continuous, perfect and
+  perfect continuous forms in past, present and future.
+- Input is capped at **4,000 characters** to stay within the model's 4K context
+  and analysis output at 1,600 tokens.
+- The first analysis downloads nothing (the files are served locally) but does
+  copy weights into the browser cache and GPU memory, which can take a while.
+- Only Chromium-based desktop browsers with WebGPU are supported.
+- Fragment matching is strict: the model must copy source fragments verbatim
+  and in order, otherwise the one corrective retry runs before an error is
+  shown.

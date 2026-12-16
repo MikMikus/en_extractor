@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 /**
- * Downloads the prebuilt WebLLM model into models/Qwen3-4B-q4f16_1-MLC/.
+ * Downloads the prebuilt WebLLM model into models/Qwen3-4B-q4f16_1-MLC/,
+ * together with the matching WebGPU WASM runtime used to execute it.
  *
  * The model is intentionally kept outside version control and outside the
  * built `dist/` bundle. Re-running the script skips files that already exist
@@ -21,6 +22,14 @@ const TREE_URL = `https://huggingface.co/api/models/${REPOSITORY}/tree/main?recu
 const DOWNLOAD_BASE = `https://huggingface.co/${REPOSITORY}/resolve/main/`;
 const SKIPPED_FILES = new Set(['.gitattributes', 'README.md']);
 const USER_AGENT = 'en-extractor-model-downloader';
+
+// Keep these in sync with src/model/modelConfig.ts. modelConfig.test.ts checks
+// the same URL and file name against the installed WebLLM package.
+const RUNTIME_FILE = {
+  path: 'Qwen3-4B-q4f16_1_cs1k-webgpu.wasm',
+  size: 6_874_869,
+  url: 'https://raw.githubusercontent.com/mlc-ai/binary-mlc-llm-libs/main/web-llm-models/v0_2_87/base/Qwen3-4B-q4f16_1_cs1k-webgpu.wasm',
+};
 
 const argumentsSet = new Set(process.argv.slice(2));
 const DRY_RUN = argumentsSet.has('--dry-run');
@@ -126,7 +135,7 @@ async function downloadFile(file, index, total) {
   await mkdir(dirname(destination), { recursive: true });
 
   try {
-    const response = await fetch(modelFileUrl(file.path), {
+    const response = await fetch(file.url ?? modelFileUrl(file.path), {
       headers: { 'User-Agent': USER_AGENT },
     });
 
@@ -172,6 +181,7 @@ async function main() {
   if (files.length === 0) {
     throw new Error('The model repository returned no downloadable files.');
   }
+  files.push(RUNTIME_FILE);
 
   const totalBytes = files.reduce((sum, file) => sum + (file.size ?? 0), 0);
 

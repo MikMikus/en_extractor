@@ -21,7 +21,7 @@ function getOverallState(
 const OVERALL_COPY: Record<OverallState, string> = {
   checking: 'Checking local setup',
   blocked: 'Setup needed',
-  ready: 'Foundation ready',
+  ready: 'Ready to analyze',
 };
 
 export default function App() {
@@ -64,9 +64,10 @@ export default function App() {
               See where every sentence sits <em>{'in\u00a0time.'}</em>
             </h1>
             <p className="hero__lead">
-              Paste an English text and the finished app will split it into
-              fragments, name each grammatical tense and pin it to a timeline
-              from past through present to future.
+              Paste an English text and the app splits it into fragments,
+              names each grammatical tense and pins it to a timeline from past
+              through present to future. The model runs locally in your
+              browser.
             </p>
             <ul className="hero__facts" aria-label="Key facts">
               <li>Qwen3 4B in your browser</li>
@@ -105,8 +106,8 @@ export default function App() {
               </div>
             </div>
             <figcaption>
-              Illustrative output only. The extraction engine is not connected
-              in this build.
+              Illustrative output for the example text, produced by the local
+              model in the workspace below.
             </figcaption>
           </figure>
         </section>
@@ -129,7 +130,7 @@ export default function App() {
 
       <footer className="site-footer">
         <p>
-          <strong>English Tense Extractor</strong> · Foundation milestone
+          <strong>English Tense Extractor</strong> · Local-first · Qwen3 4B
         </p>
         <p>
           Model files are read from <code>models/</code>. Your text never leaves
