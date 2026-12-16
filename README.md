@@ -467,3 +467,20 @@ machine and never contacts the network.
 - Fragment matching is strict: the model must copy source fragments verbatim
   and in order, otherwise the one corrective retry runs before an error is
   shown.
+
+---
+
+## Future improvements
+
+- **Smaller model option for weaker GPUs.** If the 4B model is too heavy for the
+  target machine (about 3.4 GB of VRAM and a large first load), test WebLLM's
+  prebuilt `Qwen3-1.7B-q4f16_1-MLC` (about 2.0 GB of VRAM) — or another smaller
+  model from the same family — before shipping a lite profile. This is not
+  implemented yet: the model ID, runtime WASM, readiness check and downloader
+  are currently pinned to `Qwen3-4B-q4f16_1-MLC`, and the smaller model's
+  structured-output quality on the tense prompt would need to be evaluated
+  first (it may require a shorter prompt or more retries).
+- **Desktop packaging and offline distribution.** Electron wrapper or a small
+  native launcher so a non-technical user can launch the app without starting
+  a local server manually (see
+  [Running fully offline and without a manually started server](#running-fully-offline-and-without-a-manually-started-server)).
