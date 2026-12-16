@@ -242,6 +242,54 @@ that shape. On nginx-style servers, rewrite
 `/models/Qwen3-4B-q4f16_1-MLC/$1`. Any other static host can be configured
 similarly, or the files can be duplicated under both paths.
 
+### Running fully offline and without a manually started server
+
+Once `dist/` has been built and the model folder is present, the app makes
+**no external network requests**. The weights, the WebGPU WASM runtime and the
+entered text never leave the machine. The only remaining requirement is a
+**local HTTP server**: browsers block ES modules, `fetch`, Cache API and
+reliable WebGPU access on `file://`, so opening `dist/index.html` directly does
+not work.
+
+That local server does not need internet access, but it must serve both the
+app and the model folder and support `HEAD`, `Range`, `Content-Length` and the
+`/resolve/main/` alias described above. To move the app to an air-gapped
+machine:
+
+1. On a connected machine install dependencies and download the model
+   (`npm install`, `npm run model:download`).
+2. Run `npm run build`.
+3. Copy the project folder (or at least `dist/`, `models/`, `package.json`,
+   `vite.config.ts` and `node_modules`) to the offline machine.
+4. Start the local server there with `npm run preview` and open
+   `http://localhost:4173` in Chrome or Edge with WebGPU.
+
+This still asks the user to start a command, so for a non-technical user the
+next step is packaging the same static files into something that can be
+launched by double-clicking:
+
+- **Electron desktop app (recommended, most predictable).** The main process
+  starts an internal loopback server on `127.0.0.1` (a random port is fine)
+  serving `dist/` and `models/`, then opens the app in its own window. Closing
+  the window stops the server. Bundle the model in the app resources or copy it
+  into user data on first run so no download happens. Electron ships Chromium,
+  so WebGPU/WebLLM behave consistently, at the cost of a large installer
+  (Chromium plus roughly 2.3 GB of weights) and a separate build for Windows,
+  macOS and Linux.
+- **Small native launcher (Go/Rust) plus the default browser.** A single
+  executable per OS serves `dist/` and `models/` on `127.0.0.1`, opens the
+  system browser and exits when done. It is much smaller than Electron, but it
+  still relies on an installed Chromium-based browser with WebGPU.
+- **Static hosting as a PWA.** Host `dist/` and the model under an HTTPS origin
+  and let the browser cache the weights after the first visit. This gives a
+  single link across operating systems, but the first visit needs internet and
+  roughly 2.3 GB of hosting; it is not offline from the very first run.
+
+There is no single executable that runs unchanged on Windows, macOS and Linux
+with WebGPU support. The closest thing to “one version for every system” is a
+web build opened in a Chromium browser (hosted as a PWA or served by a local
+launcher/Electron shell), with a separate packaged build per operating system.
+
 ---
 
 ## Scripts
@@ -401,7 +449,9 @@ files may pass the presence check but cannot run the model.
 
 There is no backend, analytics or telemetry. The model weights, the WASM
 runtime and the entered text are processed locally in the browser and are not
-sent to any server.
+sent to any server. After the files are installed, the app needs no internet
+connection; the local server described above only serves files from the same
+machine and never contacts the network.
 
 ---
 
