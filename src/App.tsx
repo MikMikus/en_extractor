@@ -1,0 +1,141 @@
+import { BlockingNotices } from './components/BlockingNotices';
+import { SetupPanel } from './components/SetupPanel';
+import { TenseWorkspace } from './components/TenseWorkspace';
+import { useSetupStatus } from './hooks/useSetupStatus';
+
+type OverallState = 'checking' | 'blocked' | 'ready';
+
+function getOverallState(
+  model: ReturnType<typeof useSetupStatus>['model'],
+  webGpu: ReturnType<typeof useSetupStatus>['webGpu'],
+): OverallState {
+  if (model.state === 'checking' || webGpu.state === 'checking') {
+    return 'checking';
+  }
+  if (model.state === 'ready' && webGpu.state === 'available') {
+    return 'ready';
+  }
+  return 'blocked';
+}
+
+const OVERALL_COPY: Record<OverallState, string> = {
+  checking: 'Checking local setup',
+  blocked: 'Setup needed',
+  ready: 'Foundation ready',
+};
+
+export default function App() {
+  const { model, webGpu, recheck } = useSetupStatus();
+  const overall = getOverallState(model, webGpu);
+  const workspaceReady = overall === 'ready';
+
+  return (
+    <div className="app-shell">
+      <header className="site-header">
+        <a className="brand" href="#top" aria-label="English Tense Extractor home">
+          <span className="brand__mark" aria-hidden="true">
+            <svg viewBox="0 0 32 32" role="presentation">
+              <path d="M6 16h20" />
+              <circle cx="7" cy="16" r="2.6" />
+              <circle cx="16" cy="16" r="2.6" />
+              <circle cx="25" cy="16" r="2.6" />
+            </svg>
+          </span>
+          <span className="brand__text">
+            <strong>English Tense Extractor</strong>
+            <span>Local grammar analysis</span>
+          </span>
+        </a>
+
+        <div className="header-meta">
+          <span className={`header-status header-status--${overall}`}>
+            <span className="status-pill__dot" aria-hidden="true" />
+            {OVERALL_COPY[overall]}
+          </span>
+          <span className="privacy-note">Stays on this device</span>
+        </div>
+      </header>
+
+      <main id="top">
+        <section className="hero" aria-labelledby="hero-heading">
+          <div className="hero__copy">
+            <p className="eyebrow">A tense-aware reading companion</p>
+            <h1 id="hero-heading">
+              See where every sentence sits <em>{'in\u00a0time.'}</em>
+            </h1>
+            <p className="hero__lead">
+              Paste an English text and the finished app will split it into
+              fragments, name each grammatical tense and pin it to a timeline
+              from past through present to future.
+            </p>
+            <ul className="hero__facts" aria-label="Key facts">
+              <li>Qwen3 4B in your browser</li>
+              <li>WebGPU powered</li>
+              <li>No account, no upload</li>
+            </ul>
+          </div>
+
+          <figure
+            className="hero-preview"
+            aria-label="Illustration of how analyzed fragments will appear on a timeline"
+          >
+            <div className="hero-preview__top">
+              <span>How the result will read</span>
+              <span className="hero-preview__tag">Illustration</span>
+            </div>
+            <blockquote>
+              “Yesterday I walked to the station. I have waited there for twenty
+              minutes, and I will call you when the train arrives.”
+            </blockquote>
+            <div className="hero-preview__rail">
+              <div className="hero-fragment hero-fragment--past">
+                <span className="hero-fragment__family">Past</span>
+                <strong>I walked</strong>
+                <span className="hero-fragment__tense">Past Simple</span>
+              </div>
+              <div className="hero-fragment hero-fragment--present">
+                <span className="hero-fragment__family">Present</span>
+                <strong>I have waited</strong>
+                <span className="hero-fragment__tense">Present Perfect</span>
+              </div>
+              <div className="hero-fragment hero-fragment--future">
+                <span className="hero-fragment__family">Future</span>
+                <strong>I will call</strong>
+                <span className="hero-fragment__tense">Future Simple</span>
+              </div>
+            </div>
+            <figcaption>
+              Illustrative output only. The extraction engine is not connected
+              in this build.
+            </figcaption>
+          </figure>
+        </section>
+
+        <div id="setup">
+          <SetupPanel model={model} webGpu={webGpu} />
+        </div>
+
+        {overall === 'checking' && (
+          <p className="checking-note" role="status">
+            <span className="spinner" aria-hidden="true" />
+            Checking the local model files and WebGPU availability…
+          </p>
+        )}
+
+        <BlockingNotices model={model} webGpu={webGpu} onRetry={recheck} />
+
+        {workspaceReady && <TenseWorkspace />}
+      </main>
+
+      <footer className="site-footer">
+        <p>
+          <strong>English Tense Extractor</strong> · Foundation milestone
+        </p>
+        <p>
+          Model files are read from <code>models/</code>. Your text never leaves
+          this browser.
+        </p>
+      </footer>
+    </div>
+  );
+}

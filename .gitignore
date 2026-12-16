@@ -1,0 +1,10 @@
+node_modules/
+dist/
+coverage/
+
+# Local model weights are never committed. See models/README.md.
+models/*
+!models/README.md
+
+*.local
+.DS_Store
