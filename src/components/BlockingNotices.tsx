@@ -1,15 +1,11 @@
 import type { ModelStatus } from '../model/checkModel';
 import type { WebGpuStatus } from '../model/checkWebGpu';
-import {
-  MODEL_DIRECTORY,
-  MODEL_DISPLAY_NAME,
-  MODEL_HUGGING_FACE_URL,
-  MODEL_ID,
-} from '../model/modelConfig';
+import type { ModelDefinition } from '../model/modelConfig';
 
 interface BlockingNoticesProps {
   model: ModelStatus;
   webGpu: WebGpuStatus;
+  selectedModel: ModelDefinition;
   onRetry: () => void;
 }
 
@@ -18,6 +14,7 @@ const VISIBLE_FILES = 6;
 export function BlockingNotices({
   model,
   webGpu,
+  selectedModel,
   onRetry,
 }: BlockingNoticesProps) {
   const modelBlocked =
@@ -44,30 +41,30 @@ export function BlockingNotices({
               !
             </div>
             <div className="blocker-card__content">
-              <h3>Local model not found</h3>
+              <h3>{selectedModel.displayName} is not downloaded</h3>
               <p>
-                {MODEL_DISPLAY_NAME} is not included in the repository. The
-                interface needs its files in this folder, relative to the
+                {selectedModel.displayName} is not included in the repository.
+                The interface needs its files in this folder, relative to the
                 project root:
               </p>
               <p className="path-chip">
-                <code>{MODEL_DIRECTORY}/</code>
+                <code>{selectedModel.directory}/</code>
               </p>
               <ol className="setup-steps">
                 <li>
                   Open a terminal in the project root and run{' '}
-                  <code>npm run model:download</code>. The script downloads the
-                  official <code>{MODEL_ID}</code> files (about 2.3 GB) into the
-                  folder above.
+                  <code>{selectedModel.downloadCommand}</code>. The script
+                  downloads the official <code>{selectedModel.id}</code> files
+                  ({selectedModel.downloadSizeLabel}) into the folder above.
                 </li>
                 <li>
                   Prefer doing it manually? Download{' '}
                   <a
-                    href={MODEL_HUGGING_FACE_URL}
+                    href={selectedModel.huggingFaceUrl}
                     target="_blank"
                     rel="noreferrer"
                   >
-                    {MODEL_ID}
+                    {selectedModel.id}
                   </a>{' '}
                   from Hugging Face and place its contents in the same folder.
                   Exact commands are in <code>README.md</code>.
@@ -86,7 +83,8 @@ export function BlockingNotices({
                 </button>
                 <span className="blocker-card__hint">
                   Already downloaded? Make sure the files sit directly inside{' '}
-                  <code>{MODEL_DIRECTORY}/</code>, not in a nested folder.
+                  <code>{selectedModel.directory}/</code>, not in a nested
+                  folder.
                 </span>
               </div>
             </div>
@@ -99,17 +97,19 @@ export function BlockingNotices({
               !
             </div>
             <div className="blocker-card__content">
-              <h3>The model installation is incomplete</h3>
+              <h3>The {selectedModel.displayName} installation is incomplete</h3>
               <p>
-                Some files in <code>{MODEL_DIRECTORY}/</code> are missing or
-                have an unexpected size. This usually means a download was
-                interrupted or a file was placed in the wrong folder.
+                Some files in <code>{selectedModel.directory}/</code> are
+                missing or have an unexpected size. This usually means a
+                download was interrupted or a file was placed in the wrong
+                folder.
               </p>
               <MissingFiles files={model.missing} />
               <ol className="setup-steps">
                 <li>
-                  Run <code>npm run model:download</code> again. It skips files
-                  that already have the correct size and fetches the rest.
+                  Run <code>{selectedModel.downloadCommand}</code> again. It
+                  skips files that already have the correct size and fetches
+                  the rest.
                 </li>
                 <li>
                   Then choose <strong>Check again</strong>.

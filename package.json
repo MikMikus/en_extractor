@@ -3,7 +3,7 @@
   "private": true,
   "version": "0.1.0",
   "type": "module",
-  "description": "A local-first English tense extractor powered by WebLLM and Qwen3 4B.",
+  "description": "A local-first English tense extractor powered by WebLLM and local Qwen3 models.",
   "engines": {
     "node": "^20.19.0 || >=22.12.0"
   },
@@ -14,7 +14,9 @@
     "lint": "eslint .",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
-    "model:download": "node scripts/download-model.mjs"
+    "model:download": "node scripts/download-model.mjs",
+    "model:download:1.7b": "node scripts/download-model.mjs --model Qwen3-1.7B-q4f16_1-MLC",
+    "model:download:all": "node scripts/download-model.mjs --all"
   },
   "dependencies": {
     "@mlc-ai/web-llm": "^0.2.89",

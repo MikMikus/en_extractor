@@ -1,8 +1,7 @@
 import {
   MODEL_METADATA_FILES,
-  MODEL_RUNTIME_BYTES,
-  MODEL_RUNTIME_FILE,
   MODEL_TOKENIZER_FILES,
+  type ModelDefinition,
 } from './modelConfig';
 import { parseModelManifest, type ModelManifest } from './modelFiles';
 
@@ -18,18 +17,19 @@ type FetchLike = (input: string, init?: RequestInit) => Promise<Response>;
 const MISSING_STATUSES = new Set([404, 410]);
 
 /**
- * Checks whether the local model can be served at `baseUrl`.
+ * Checks whether the selected local model can be served at its `/models` URL.
  *
  * The check is deliberately cheap: metadata files are downloaded, but weight
- * shards and tokenizer files are only probed with HEAD requests. A missing
- * config means the model is not installed; missing shards next to a present
- * config mean the installation is incomplete.
+ * shards, tokenizer files and the chosen model's WASM runtime are only probed
+ * with HEAD requests. A missing config means the model is not installed;
+ * missing shards next to a present config mean the installation is incomplete.
  */
 export async function checkLocalModel(
-  baseUrl: string,
+  model: ModelDefinition,
   fetchFn: FetchLike = fetch,
 ): Promise<ModelStatus> {
   try {
+    const baseUrl = model.baseUrl;
     const [config, ndarrayCache] = await Promise.all([
       fetchText(fetchFn, joinUrl(baseUrl, MODEL_METADATA_FILES[0])),
       fetchText(fetchFn, joinUrl(baseUrl, MODEL_METADATA_FILES[1])),
@@ -67,7 +67,7 @@ export async function checkLocalModel(
       bytes?: number;
     }> = [
       ...MODEL_TOKENIZER_FILES.map((path) => ({ path })),
-      { path: MODEL_RUNTIME_FILE, bytes: MODEL_RUNTIME_BYTES },
+      { path: model.runtimeFile, bytes: model.runtimeBytes },
     ];
 
     const checks: Array<() => Promise<string | null>> =

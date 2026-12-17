@@ -1,7 +1,17 @@
+import { useState } from 'react';
 import { BlockingNotices } from './components/BlockingNotices';
 import { SetupPanel } from './components/SetupPanel';
 import { TenseWorkspace } from './components/TenseWorkspace';
+import { unloadLocalEngine } from './engine/modelEngine';
 import { useSetupStatus } from './hooks/useSetupStatus';
+import {
+  getModelDefinition,
+  type ModelDefinition,
+} from './model/modelConfig';
+import {
+  readSelectedModelId,
+  saveSelectedModelId,
+} from './model/modelSelection';
 
 type OverallState = 'checking' | 'blocked' | 'ready';
 
@@ -25,9 +35,26 @@ const OVERALL_COPY: Record<OverallState, string> = {
 };
 
 export default function App() {
-  const { model, webGpu, recheck } = useSetupStatus();
+  const [selectedModelId, setSelectedModelId] = useState(readSelectedModelId);
+  const [workspaceBusy, setWorkspaceBusy] = useState(false);
+  const [text, setText] = useState('');
+  const selectedModel = getModelDefinition(selectedModelId);
+
+  const { model, webGpu, recheck } = useSetupStatus(selectedModel);
   const overall = getOverallState(model, webGpu);
   const workspaceReady = overall === 'ready';
+
+  function handleModelChange(model: ModelDefinition) {
+    if (model.id === selectedModel.id) {
+      return;
+    }
+
+    setSelectedModelId(model.id);
+    saveSelectedModelId(model);
+    // Switching models frees the previous model's GPU memory. The readiness
+    // check for the new model starts immediately through `useSetupStatus`.
+    void unloadLocalEngine();
+  }
 
   return (
     <div className="app-shell">
@@ -70,7 +97,7 @@ export default function App() {
               browser.
             </p>
             <ul className="hero__facts" aria-label="Key facts">
-              <li>Qwen3 4B in your browser</li>
+              <li>{selectedModel.displayName} in your browser</li>
               <li>WebGPU powered</li>
               <li>No account, no upload</li>
             </ul>
@@ -106,14 +133,20 @@ export default function App() {
               </div>
             </div>
             <figcaption>
-              Illustrative output for the example text, produced by the local
-              model in the workspace below.
+              Illustrative output for the example text, produced by the
+              selected local model in the workspace below.
             </figcaption>
           </figure>
         </section>
 
         <div id="setup">
-          <SetupPanel model={model} webGpu={webGpu} />
+          <SetupPanel
+            model={model}
+            webGpu={webGpu}
+            selectedModel={selectedModel}
+            onModelChange={handleModelChange}
+            selectionDisabled={workspaceBusy}
+          />
         </div>
 
         {overall === 'checking' && (
@@ -123,14 +156,27 @@ export default function App() {
           </p>
         )}
 
-        <BlockingNotices model={model} webGpu={webGpu} onRetry={recheck} />
+        <BlockingNotices
+          model={model}
+          webGpu={webGpu}
+          selectedModel={selectedModel}
+          onRetry={recheck}
+        />
 
-        {workspaceReady && <TenseWorkspace />}
+        {workspaceReady && (
+          <TenseWorkspace
+            model={selectedModel}
+            text={text}
+            onTextChange={setText}
+            onBusyChange={setWorkspaceBusy}
+          />
+        )}
       </main>
 
       <footer className="site-footer">
         <p>
-          <strong>English Tense Extractor</strong> · Local-first · Qwen3 4B
+          <strong>English Tense Extractor</strong> · Local-first ·{' '}
+          {selectedModel.displayName}
         </p>
         <p>
           Model files are read from <code>models/</code>. Your text never leaves

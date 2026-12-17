@@ -1,9 +1,12 @@
 #!/usr/bin/env node
 /**
- * Downloads the prebuilt WebLLM model into models/Qwen3-4B-q4f16_1-MLC/,
- * together with the matching WebGPU WASM runtime used to execute it.
+ * Downloads prebuilt WebLLM models into models/<model id>/, together with the
+ * matching WebGPU WASM runtime used to execute them.
  *
- * The model is intentionally kept outside version control and outside the
+ * Default: Qwen3 4B. Use `--model Qwen3-1.7B-q4f16_1-MLC` or `--all` for the
+ * smaller model; `npm run model:download:1.7b` is a shortcut for the former.
+ *
+ * The models are intentionally kept outside version control and outside the
  * built `dist/` bundle. Re-running the script skips files that already exist
  * with the expected size, so interrupted downloads can simply be resumed.
  */
@@ -14,26 +17,62 @@ import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import { fileURLToPath } from 'node:url';
 
-const REPOSITORY = 'mlc-ai/Qwen3-4B-q4f16_1-MLC';
-const MODEL_NAME = 'Qwen3-4B-q4f16_1-MLC';
 const PROJECT_ROOT = resolve(fileURLToPath(new URL('..', import.meta.url)));
-const TARGET_DIRECTORY = resolve(PROJECT_ROOT, 'models', MODEL_NAME);
-const TREE_URL = `https://huggingface.co/api/models/${REPOSITORY}/tree/main?recursive=true&limit=1000`;
-const DOWNLOAD_BASE = `https://huggingface.co/${REPOSITORY}/resolve/main/`;
 const SKIPPED_FILES = new Set(['.gitattributes', 'README.md']);
 const USER_AGENT = 'en-extractor-model-downloader';
+const DEFAULT_MODEL = 'Qwen3-4B-q4f16_1-MLC';
 
 // Keep these in sync with src/model/modelConfig.ts. modelConfig.test.ts checks
-// the same URL and file name against the installed WebLLM package.
-const RUNTIME_FILE = {
-  path: 'Qwen3-4B-q4f16_1_cs1k-webgpu.wasm',
-  size: 6_874_869,
-  url: 'https://raw.githubusercontent.com/mlc-ai/binary-mlc-llm-libs/main/web-llm-models/v0_2_87/base/Qwen3-4B-q4f16_1_cs1k-webgpu.wasm',
+// the same model ids, runtime file names, byte sizes and URLs against the
+// installed WebLLM package.
+const MODELS = {
+  'Qwen3-4B-q4f16_1-MLC': {
+    repository: 'mlc-ai/Qwen3-4B-q4f16_1-MLC',
+    runtime: {
+      path: 'Qwen3-4B-q4f16_1_cs1k-webgpu.wasm',
+      size: 6_874_869,
+      url: 'https://raw.githubusercontent.com/mlc-ai/binary-mlc-llm-libs/main/web-llm-models/v0_2_87/base/Qwen3-4B-q4f16_1_cs1k-webgpu.wasm',
+    },
+  },
+  'Qwen3-1.7B-q4f16_1-MLC': {
+    repository: 'mlc-ai/Qwen3-1.7B-q4f16_1-MLC',
+    runtime: {
+      path: 'Qwen3-1.7B-q4f16_1_cs1k-webgpu.wasm',
+      size: 6_589_747,
+      url: 'https://raw.githubusercontent.com/mlc-ai/binary-mlc-llm-libs/main/web-llm-models/v0_2_87/base/Qwen3-1.7B-q4f16_1_cs1k-webgpu.wasm',
+    },
+  },
 };
 
-const argumentsSet = new Set(process.argv.slice(2));
-const DRY_RUN = argumentsSet.has('--dry-run');
-const FORCE = argumentsSet.has('--force');
+const rawArgs = process.argv.slice(2);
+const DRY_RUN = rawArgs.includes('--dry-run');
+const FORCE = rawArgs.includes('--force');
+const ALL = rawArgs.includes('--all');
+
+function readOption(name) {
+  const index = rawArgs.indexOf(name);
+  if (index === -1) {
+    return null;
+  }
+  const value = rawArgs[index + 1];
+  if (!value || value.startsWith('--')) {
+    throw new Error(`Option ${name} needs a model id.`);
+  }
+  return value;
+}
+
+function selectModels() {
+  if (ALL) {
+    return Object.keys(MODELS);
+  }
+  const requested = readOption('--model') ?? DEFAULT_MODEL;
+  if (!Object.hasOwn(MODELS, requested)) {
+    throw new Error(
+      `Unknown model "${requested}". Available: ${Object.keys(MODELS).join(', ')}`,
+    );
+  }
+  return [requested];
+}
 
 function formatBytes(bytes) {
   if (!Number.isFinite(bytes) || bytes <= 0) {
@@ -58,14 +97,15 @@ function fileSize(entry) {
   return null;
 }
 
-async function listModelFiles() {
-  const response = await fetch(TREE_URL, {
+async function listModelFiles(repository) {
+  const treeUrl = `https://huggingface.co/api/models/${repository}/tree/main?recursive=true&limit=1000`;
+  const response = await fetch(treeUrl, {
     headers: { Accept: 'application/json', 'User-Agent': USER_AGENT },
   });
 
   if (!response.ok) {
     throw new Error(
-      `Hugging Face returned HTTP ${response.status} while listing ${REPOSITORY}.`,
+      `Hugging Face returned HTTP ${response.status} while listing ${repository}.`,
     );
   }
 
@@ -88,23 +128,23 @@ async function listModelFiles() {
     }));
 }
 
-function resolveDestination(relativePath) {
-  const destination = resolve(TARGET_DIRECTORY, relativePath);
+function resolveDestination(targetDirectory, relativePath) {
+  const destination = resolve(targetDirectory, relativePath);
   if (
-    destination !== TARGET_DIRECTORY &&
-    !destination.startsWith(`${TARGET_DIRECTORY}${sep}`)
+    destination !== targetDirectory &&
+    !destination.startsWith(`${targetDirectory}${sep}`)
   ) {
     throw new Error(`Refusing to write outside the model folder: ${relativePath}`);
   }
   return destination;
 }
 
-function modelFileUrl(relativePath) {
+function modelFileUrl(repository, relativePath) {
   const encodedPath = relativePath
     .split('/')
     .map((segment) => encodeURIComponent(segment))
     .join('/');
-  return `${DOWNLOAD_BASE}${encodedPath}`;
+  return `https://huggingface.co/${repository}/resolve/main/${encodedPath}`;
 }
 
 async function alreadyDownloaded(path, expectedSize) {
@@ -119,8 +159,9 @@ async function alreadyDownloaded(path, expectedSize) {
   }
 }
 
-async function downloadFile(file, index, total) {
-  const destination = resolveDestination(file.path);
+async function downloadFile(file, index, total, context) {
+  const { repository, targetDirectory } = context;
+  const destination = resolveDestination(targetDirectory, file.path);
   const partial = `${destination}.part`;
   const label = `[${index + 1}/${total}]`;
 
@@ -135,9 +176,12 @@ async function downloadFile(file, index, total) {
   await mkdir(dirname(destination), { recursive: true });
 
   try {
-    const response = await fetch(file.url ?? modelFileUrl(file.path), {
-      headers: { 'User-Agent': USER_AGENT },
-    });
+    const response = await fetch(
+      file.url ?? modelFileUrl(repository, file.path),
+      {
+        headers: { 'User-Agent': USER_AGENT },
+      },
+    );
 
     if (!response.ok || !response.body) {
       throw new Error(
@@ -172,16 +216,20 @@ async function downloadFile(file, index, total) {
   }
 }
 
-async function main() {
-  console.log(`Model:  ${REPOSITORY}`);
-  console.log(`Folder: models/${MODEL_NAME}`);
+async function downloadModel(modelId) {
+  const model = MODELS[modelId];
+  const targetDirectory = resolve(PROJECT_ROOT, 'models', modelId);
+  const repository = model.repository;
+
+  console.log(`Model:  ${repository}`);
+  console.log(`Folder: models/${modelId}`);
   console.log('');
 
-  const files = await listModelFiles();
+  const files = await listModelFiles(repository);
   if (files.length === 0) {
     throw new Error('The model repository returned no downloadable files.');
   }
-  files.push(RUNTIME_FILE);
+  files.push({ ...model.runtime, url: model.runtime.url });
 
   const totalBytes = files.reduce((sum, file) => sum + (file.size ?? 0), 0);
 
@@ -196,7 +244,7 @@ async function main() {
     return;
   }
 
-  await mkdir(TARGET_DIRECTORY, { recursive: true });
+  await mkdir(targetDirectory, { recursive: true });
   console.log(
     `Downloading ${files.length} files (${formatBytes(totalBytes)}). Existing complete files are skipped.`,
   );
@@ -206,7 +254,10 @@ async function main() {
   let skipped = 0;
 
   for (const [index, file] of files.entries()) {
-    const outcome = await downloadFile(file, index, files.length);
+    const outcome = await downloadFile(file, index, files.length, {
+      repository,
+      targetDirectory,
+    });
     if (outcome === 'downloaded') {
       downloaded += 1;
     } else {
@@ -216,8 +267,21 @@ async function main() {
 
   console.log('');
   console.log(
-    `Done: ${downloaded} downloaded, ${skipped} already complete. The model is ready in models/${MODEL_NAME}/.`,
+    `Done: ${downloaded} downloaded, ${skipped} already complete. The model is ready in models/${modelId}/.`,
   );
+}
+
+async function main() {
+  const modelIds = selectModels();
+
+  for (const [index, modelId] of modelIds.entries()) {
+    if (index > 0) {
+      console.log('');
+      console.log('----------------------------------------');
+      console.log('');
+    }
+    await downloadModel(modelId);
+  }
 }
 
 main().catch((error) => {

@@ -4,13 +4,14 @@ A local-first web app that reads an English text, splits it into fragments,
 names the grammatical tense of each fragment and places it on a timeline from
 **past** through **present** to **future**.
 
-The engine is [WebLLM](https://github.com/mlc-ai/web-llm) running the
-**Qwen3 4B** model (`Qwen3-4B-q4f16_1-MLC`) directly in the browser with
+The engine is [WebLLM](https://github.com/mlc-ai/web-llm) running local
+**Qwen3** models (`Qwen3-4B-q4f16_1-MLC` by default, with the smaller
+`Qwen3-1.7B-q4f16_1-MLC` selectable in the app) directly in the browser with
 WebGPU. There is no backend and no account: the model weights, the WASM runtime
-and the text all stay on the user's device. The model loads lazily on the first
-click of **Analyze text**; results are forced through grammar-constrained JSON
-structured output, validated against the source text, and retried once when a
-fragment cannot be mapped back to the input.
+and the text all stay on the user's device. The selected model loads lazily on
+the first click of **Analyze text**; results are forced through
+grammar-constrained JSON structured output, validated against the source text,
+and retried once when a fragment cannot be mapped back to the input.
 
 ---
 
@@ -19,8 +20,10 @@ fragment cannot be mapped back to the input.
 - **Node.js** `20.19+` or `22.12+` (Node 22 LTS or newer recommended) with npm.
 - A current desktop **Chrome** or **Edge** with WebGPU and hardware
   acceleration enabled.
-- A graphics adapter with roughly **3.4 GB of available VRAM** for this model.
-- About **2.5 GB of free disk space** for the model files.
+- A graphics adapter with roughly **3.4 GB of available VRAM** for the default
+  Qwen3 4B model, or about **2.0 GB** for the optional Qwen3 1.7B model.
+- About **2.5 GB of free disk space** for the 4B model, or **1.1 GB** for the
+  1.7B model.
 - Internet access for `npm install` and for downloading the model once.
 
 Python is **not** required for the recommended setup.
@@ -42,17 +45,21 @@ Then open the URL printed by Vite (by default
 
 What you should see:
 
-- If the model is present and WebGPU works, the **Workspace** section appears.
-  Paste an English text (or choose **Use an example**) and select **Analyze
-  text**. The first run loads the model into GPU memory with a progress bar;
-  later runs reuse the same engine.
-- If the model is absent, the page shows **Local model not found** with the
-  expected folder and download instructions.
+- If the selected model is present and WebGPU works, the **Workspace** section
+  appears. Paste an English text (or choose **Use an example**) and select
+  **Analyze text**. The first run with a model loads it into GPU memory with a
+  progress bar; later runs reuse the same engine.
+- The **Local model** selector offers Qwen3 4B and Qwen3 1.7B. Switching models
+  immediately re-checks whether that model is installed and unloads the
+  previous one from GPU memory.
+- If the selected model is absent, the page shows which folder and download
+  command are needed.
 - If the browser has no usable WebGPU adapter, a separate notice explains what
   to check.
 
-The model is not shipped with this repository. It must be downloaded into
-`models/Qwen3-4B-q4f16_1-MLC/` as described below.
+The models are not shipped with this repository. By default, files are
+downloaded into `models/Qwen3-4B-q4f16_1-MLC/`; the smaller model optionally
+lives in `models/Qwen3-1.7B-q4f16_1-MLC/`.
 
 ---
 
@@ -60,45 +67,70 @@ The model is not shipped with this repository. It must be downloaded into
 
 ### Which model?
 
-| | |
-|---|---|
-| Model ID | `Qwen3-4B-q4f16_1-MLC` |
-| Source | [`mlc-ai/Qwen3-4B-q4f16_1-MLC`](https://huggingface.co/mlc-ai/Qwen3-4B-q4f16_1-MLC) |
-| Format | MLC / WebLLM prebuilt model |
-| Weights | 4-bit quantized |
-| Download size | about 2.3 GB (2.1 GiB) of weights plus a 6.6 MB WASM runtime |
+| | Qwen3 4B (default) | Qwen3 1.7B (optional, lighter) |
+|---|---|---|
+| Model ID | `Qwen3-4B-q4f16_1-MLC` | `Qwen3-1.7B-q4f16_1-MLC` |
+| Source | [`mlc-ai/Qwen3-4B-q4f16_1-MLC`](https://huggingface.co/mlc-ai/Qwen3-4B-q4f16_1-MLC) | [`mlc-ai/Qwen3-1.7B-q4f16_1-MLC`](https://huggingface.co/mlc-ai/Qwen3-1.7B-q4f16_1-MLC) |
+| Format | MLC / WebLLM prebuilt model | MLC / WebLLM prebuilt model |
+| Weights | 4-bit quantized, about 2.3 GB | 4-bit quantized, about 1.0 GB |
+| WASM runtime | 6.6 MB | 6.3 MB |
+| Approx. GPU memory | about 3.4 GB VRAM | about 2.0 GB VRAM |
+
+Both models appear in the **Local model** selector in the setup panel. The
+choice is remembered in browser `localStorage`. Switching models immediately
+runs the readiness check for the newly selected folder, unloads the previous
+engine from GPU memory and loads the selected model on the next analysis.
+
+Qwen3 4B is the default because it follows the tense prompt more reliably. The
+1.7B model is intended for machines that cannot spare roughly 3.4 GB of GPU
+memory; check its output more carefully on long or unusual texts. In browser
+checks with this app's prompt, Qwen3 1.7B handled the four-tense example and
+returned all 11 fragments of a longer past-tense paragraph, but labelled two
+Past Perfect clauses in that paragraph as Past Simple and failed fragment
+matching on a text mixing six advanced tenses. Qwen3 4B handled the same
+advanced text (with one tense-label mistake).
 
 **About the `q4f16_1` name:** the `q4` part means the model weights are
 quantized to 4 bits. The `f16` part refers to the precision of activations and
 computation, **not** to 16-bit weights. It is therefore smaller than a q8
 variant and far smaller than full-precision files such as `q0f16`.
 
-### Expected folder
+### Expected folders
 
 ```text
 models/
-└── Qwen3-4B-q4f16_1-MLC/
+├── Qwen3-4B-q4f16_1-MLC/
+│   ├── mlc-chat-config.json
+│   ├── ndarray-cache.json
+│   ├── params_shard_0.bin
+│   ├── params_shard_1.bin
+│   ├── … (all weight shards listed in ndarray-cache.json)
+│   ├── tensor-cache.json
+│   ├── tokenizer.json
+│   ├── tokenizer_config.json
+│   ├── vocab.json
+│   ├── merges.txt
+│   └── Qwen3-4B-q4f16_1_cs1k-webgpu.wasm
+└── Qwen3-1.7B-q4f16_1-MLC/          # optional
     ├── mlc-chat-config.json
     ├── ndarray-cache.json
-    ├── params_shard_0.bin
-    ├── params_shard_1.bin
-    ├── … (74 weight shards in total)
+    ├── params_shard_*.bin
     ├── tensor-cache.json
     ├── tokenizer.json
     ├── tokenizer_config.json
     ├── vocab.json
     ├── merges.txt
-    └── Qwen3-4B-q4f16_1_cs1k-webgpu.wasm
+    └── Qwen3-1.7B-q4f16_1_cs1k-webgpu.wasm
 ```
 
-`Qwen3-4B-q4f16_1_cs1k-webgpu.wasm` is the WebGPU runtime matched to
-`@mlc-ai/web-llm` 0.2.89's prebuilt record for this model. It is served from
-the same local folder as the weights, so inference needs no network access.
-`src/model/modelConfig.test.ts` checks that the runtime file name and source
-URL still match the installed WebLLM package.
+Each `*.wasm` file is the WebGPU runtime matched to `@mlc-ai/web-llm` 0.2.89's
+prebuilt record for that model. It is served from the same local folder as the
+weights, so inference needs no network access. `src/model/modelConfig.test.ts`
+checks that the model ids, runtime file names and source URLs still match the
+installed WebLLM package.
 
-The files must sit **directly** inside `models/Qwen3-4B-q4f16_1-MLC/`. Do not
-add an extra folder level (for example
+The files must sit **directly** inside `models/<model id>/`. Do not add an
+extra folder level (for example
 `models/Qwen3-4B-q4f16_1-MLC/Qwen3-4B-q4f16_1-MLC/`).
 
 The `models/` directory is listed in `.gitignore`; only `models/README.md` is
@@ -107,27 +139,38 @@ tracked. Never commit the weights.
 ### Option A — automatic download (recommended)
 
 ```bash
+# Default Qwen3 4B model
 npm run model:download
+
+# Optional smaller Qwen3 1.7B model (about 1.0 GB)
+npm run model:download:1.7b
+
+# Both models
+npm run model:download:all
 ```
 
 The script downloads the official files from Hugging Face plus the matching
-WASM runtime into `models/Qwen3-4B-q4f16_1-MLC/`. It is safe to run again after
-an interruption: files that already have the correct size are skipped and only
+WASM runtime into `models/<model id>/`. It is safe to run again after an
+interruption: files that already have the correct size are skipped and only
 missing or incomplete files are fetched.
 
-Useful variants:
+Useful variants (the model flag works with any of the commands above):
 
 ```bash
 # Show which files would be downloaded without downloading them
-npm run model:download -- --dry-run
+npm run model:download:1.7b -- --dry-run
 
 # Re-download every file, even ones that look complete
-npm run model:download -- --force
+npm run model:download:1.7b -- --force
 ```
 
 ### Option B — manual download
 
-Choose either method below and run it from the project root.
+Choose either method below and run it from the project root. The examples use
+Qwen3 4B; replace the model id with `Qwen3-1.7B-q4f16_1-MLC` in both places for
+the smaller model. The WASM runtime is not part of the Hugging Face repository
+— the automatic script fetches it, or copy it manually from the URL recorded in
+`src/model/modelConfig.ts`.
 
 **With Git LFS:**
 
@@ -144,19 +187,20 @@ hf download mlc-ai/Qwen3-4B-q4f16_1-MLC --local-dir models/Qwen3-4B-q4f16_1-MLC
 ```
 
 After a manual download, click **Check again** in the app. The check verifies
-the metadata, tokenizer files and every weight shard listed in
-`ndarray-cache.json`; a missing or wrongly sized file is reported by name.
+the metadata, tokenizer files, the model's WASM runtime and every weight shard
+listed in `ndarray-cache.json`; a missing or wrongly sized file is reported by
+name.
 
-### How the model is served
+### How models are served
 
 - `npm run dev` and `npm run preview` expose the project-level `models/` folder
   at `/models/…`. The readiness check reads the flat paths
-  `/models/Qwen3-4B-q4f16_1-MLC/<file>`.
+  `/models/<model id>/<file>`.
 - WebLLM itself expects a Hugging Face style `/resolve/main/` suffix, so the
-  engine URL is `/models/Qwen3-4B-q4f16_1-MLC/resolve/main/`. The Vite
-  middleware maps that prefix back to the flat local folder (and serves the
-  WASM runtime from `/models/Qwen3-4B-q4f16_1-MLC/<runtime>.wasm`).
-- During `npm run build` the model is **not** copied into `dist/`; it stays
+  engine URL is `/models/<model id>/resolve/main/`. The Vite middleware maps
+  that prefix back to the flat local folder for every model (and serves the
+  WASM runtime from `/models/<model id>/<runtime>.wasm`).
+- During `npm run build` the models are **not** copied into `dist/`; they stay
   outside the bundle and repository history.
 - Unknown paths below `/models/` return HTTP 404, so a missing file is never
   mistaken for the app's HTML page.
@@ -221,26 +265,28 @@ production setup.
 
 ### Deploying as a static site
 
-Upload the contents of `dist/` to the web root, and make the model available at
-the same origin under:
+Upload the contents of `dist/` to the web root, and make each installed model
+available at the same origin under:
 
 ```text
-/models/Qwen3-4B-q4f16_1-MLC/<file>
-/models/Qwen3-4B-q4f16_1-MLC/resolve/main/<file>   # same files via alias
-/models/Qwen3-4B-q4f16_1-MLC/Qwen3-4B-q4f16_1_cs1k-webgpu.wasm
+/models/<model id>/<file>
+/models/<model id>/resolve/main/<file>   # same files via alias
+/models/<model id>/<runtime>.wasm
 ```
 
-For example, copy the downloaded model folder to `dist/models/` on the server
-or configure the web server to alias `/models/` to the external model folder.
-The static server must support `HEAD` and byte-range requests for large files;
-the readiness check uses `HEAD` requests with `Content-Length` to verify the
-shards, and WebLLM caches files using range requests.
+For example, for the default model `<model id>` is `Qwen3-4B-q4f16_1-MLC` and
+`<runtime>` is `Qwen3-4B-q4f16_1_cs1k-webgpu.wasm`. Copy the downloaded model
+folder(s) to `dist/models/` on the server or configure the web server to alias
+`/models/` to the external model folder. The static server must support `HEAD`
+and byte-range requests for large files; the readiness check uses `HEAD`
+requests with `Content-Length` to verify the shards, and WebLLM caches files
+using range requests.
 
 The `/resolve/main/` alias is required because WebLLM rewrites model URLs to
 that shape. On nginx-style servers, rewrite
-`/models/Qwen3-4B-q4f16_1-MLC/resolve/main/(.*)` to
-`/models/Qwen3-4B-q4f16_1-MLC/$1`. Any other static host can be configured
-similarly, or the files can be duplicated under both paths.
+`/models/<model id>/resolve/main/(.*)` to `/models/<model id>/$1`. Any other
+static host can be configured similarly, or the files can be duplicated under
+both paths.
 
 ### Running fully offline and without a manually started server
 
@@ -256,8 +302,9 @@ app and the model folder and support `HEAD`, `Range`, `Content-Length` and the
 `/resolve/main/` alias described above. To move the app to an air-gapped
 machine:
 
-1. On a connected machine install dependencies and download the model
-   (`npm install`, `npm run model:download`).
+1. On a connected machine install dependencies and download the model(s)
+   (`npm install`, then `npm run model:download` for 4B and optionally
+   `npm run model:download:1.7b`).
 2. Run `npm run build`.
 3. Copy the project folder (or at least `dist/`, `models/`, `package.json`,
    `vite.config.ts` and `node_modules`) to the offline machine.
@@ -302,17 +349,23 @@ launcher/Electron shell), with a separate packaged build per operating system.
 | `npm run lint` | Run ESLint |
 | `npm run typecheck` | Run the TypeScript compiler without emitting files |
 | `npm test` | Run the Vitest test suite |
-| `npm run model:download` | Download or resume the local model into `models/` |
+| `npm run model:download` | Download or resume the default Qwen3 4B model into `models/` |
+| `npm run model:download:1.7b` | Download or resume the smaller Qwen3 1.7B model into `models/` |
+| `npm run model:download:all` | Download or resume both models |
+
+The downloader also accepts `--model <model id>`; see the model section above
+for `--dry-run` and `--force`.
 
 ---
 
 ## What the interface checks
 
-On load the app performs two independent checks:
+On load the app performs two independent checks for the selected model:
 
 1. **Local model** — fetches `mlc-chat-config.json` and `ndarray-cache.json`,
-   reads the expected shard list and checks the tokenizer files, the WebGPU
-   WASM runtime and all weight shards with `HEAD` requests.
+   reads the expected shard list and checks the tokenizer files, the selected
+   model's WebGPU WASM runtime and all weight shards with `HEAD` requests. The
+   check runs again immediately whenever the **Local model** selector changes.
 2. **WebGPU** — verifies that `navigator.gpu` exists and that the browser can
    provide a graphics adapter.
 
@@ -360,8 +413,9 @@ and where it must be placed.
 │   ├── hooks/
 │   │   └── useSetupStatus.ts   # Runs the checks and exposes retry
 │   ├── model/
-│   │   ├── modelConfig.ts      # Model ID, paths and expected files
+│   │   ├── modelConfig.ts      # Model catalog: ids, paths, runtime and files
 │   │   ├── modelFiles.ts       # Parses ndarray-cache.json
+│   │   ├── modelSelection.ts   # Persists the selected model in localStorage
 │   │   ├── checkModel.ts       # Local model readiness check
 │   │   ├── checkWebGpu.ts      # WebGPU readiness check
 │   │   └── *.test.ts
@@ -383,10 +437,12 @@ and where it must be placed.
 
 ## Troubleshooting
 
-### The page says “Local model not found”
+### The page says the selected model is not downloaded
 
-- Run `npm run model:download` from the project root and wait for it to finish.
-- Confirm that `models/Qwen3-4B-q4f16_1-MLC/mlc-chat-config.json` exists.
+- Note which model the **Local model** selector shows.
+- For Qwen3 4B run `npm run model:download`; for Qwen3 1.7B run
+  `npm run model:download:1.7b`. Wait for it to finish.
+- Confirm that `models/<model id>/mlc-chat-config.json` exists.
 - Make sure the files are not inside a nested folder with a repeated model
   name.
 - Choose **Check again**. Restarting `npm run dev` is not required after the
@@ -394,8 +450,8 @@ and where it must be placed.
 
 ### The page says the model is incomplete
 
-- Run `npm run model:download` again. The script fetches only missing files or
-  files with the wrong size.
+- Run the download command shown on the card (or `npm run model:download:all`)
+  again. The script fetches only missing files or files with the wrong size.
 - The page lists the missing or invalid files; compare them with the expected
   folder contents above.
 - Avoid editing `ndarray-cache.json` or renaming shard files.
@@ -425,23 +481,27 @@ npm run preview -- --port 4174
 
 ### I see only fake or tiny model files
 
-Remove whatever is in `models/Qwen3-4B-q4f16_1-MLC/` and run
-`npm run model:download` again. A real installation is about 2.3 GB; tiny test
-files may pass the presence check but cannot run the model.
-(`models/Qwen3-4B-q4f16_1-MLC/` is ignored by git, so deleting it is safe.)
+Remove whatever is in `models/<model id>/` and run the matching download
+command again. A real 4B installation is about 2.3 GB and the 1.7B installation
+is about 1.0 GB; tiny test files may pass the presence check but cannot run
+the model. (Model folders under `models/` are ignored by git, so deleting them
+is safe.)
 
 ### The analysis fails or reports a fragment mismatch
 
-- Confirm the model folder contains the WASM runtime
-  (`Qwen3-4B-q4f16_1_cs1k-webgpu.wasm`); `npm run model:download` will fetch it
-  if it is missing.
+- Confirm the selected model folder contains its WASM runtime
+  (`Qwen3-4B-q4f16_1_cs1k-webgpu.wasm` for 4B,
+  `Qwen3-1.7B-q4f16_1_cs1k-webgpu.wasm` for 1.7B); the download commands fetch
+  it if it is missing.
 - Very long or unusual input can push the model past its 4K context. Keep the
   text under the 4,000-character limit and try shorter sentences.
+- The 1.7B model is less capable than 4B. If it repeatedly returns invalid
+  fragments, switch back to Qwen3 4B in the selector.
 - If loading fails with a cache/network error, check the browser console for
   the failing `/models/...` URL and make sure the `/resolve/main/` alias is
   served (the Vite dev and preview servers handle this automatically).
-- If loading runs out of GPU memory, close other GPU-heavy tabs or restart the
-  browser, then try again.
+- If loading runs out of GPU memory, close other GPU-heavy tabs, restart the
+  browser or switch to the smaller 1.7B model.
 
 ---
 
@@ -472,14 +532,6 @@ machine and never contacts the network.
 
 ## Future improvements
 
-- **Smaller model option for weaker GPUs.** If the 4B model is too heavy for the
-  target machine (about 3.4 GB of VRAM and a large first load), test WebLLM's
-  prebuilt `Qwen3-1.7B-q4f16_1-MLC` (about 2.0 GB of VRAM) — or another smaller
-  model from the same family — before shipping a lite profile. This is not
-  implemented yet: the model ID, runtime WASM, readiness check and downloader
-  are currently pinned to `Qwen3-4B-q4f16_1-MLC`, and the smaller model's
-  structured-output quality on the tense prompt would need to be evaluated
-  first (it may require a shorter prompt or more retries).
 - **Desktop packaging and offline distribution.** Electron wrapper or a small
   native launcher so a non-technical user can launch the app without starting
   a local server manually (see

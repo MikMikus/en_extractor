@@ -1,8 +1,9 @@
-import { useState, type FormEvent } from 'react';
+import { useEffect, useState, type FormEvent } from 'react';
 import {
   isEngineReady,
   loadLocalEngine,
 } from '../engine/modelEngine';
+import type { ModelDefinition } from '../model/modelConfig';
 import { analyzeText } from '../tense/analyze';
 import { MAX_INPUT_CHARS } from '../tense/prompt';
 import type { TenseFragment } from '../tense/types';
@@ -19,12 +20,27 @@ type RunState =
   | { status: 'success'; fragments: TenseFragment[]; sourceText: string }
   | { status: 'error'; stage: 'model' | 'analysis'; message: string };
 
-export function TenseWorkspace() {
-  const [text, setText] = useState('');
+interface TenseWorkspaceProps {
+  model: ModelDefinition;
+  text: string;
+  onTextChange: (value: string) => void;
+  onBusyChange: (busy: boolean) => void;
+}
+
+export function TenseWorkspace({
+  model,
+  text,
+  onTextChange,
+  onBusyChange,
+}: TenseWorkspaceProps) {
   const [run, setRun] = useState<RunState>({ status: 'idle' });
 
   const trimmedLength = text.trim().length;
   const busy = run.status === 'loading-model' || run.status === 'analyzing';
+
+  useEffect(() => {
+    onBusyChange(busy);
+  }, [busy, onBusyChange]);
 
   function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -42,17 +58,17 @@ export function TenseWorkspace() {
     try {
       let engine;
 
-      if (isEngineReady()) {
+      if (isEngineReady(model.id)) {
         setRun({ status: 'analyzing' });
-        engine = await loadLocalEngine();
+        engine = await loadLocalEngine(model);
       } else {
         stage = 'model';
         setRun({
           status: 'loading-model',
           progress: 0,
-          text: 'Preparing Qwen3 4B for local inference…',
+          text: `Preparing ${model.displayName} for local inference…`,
         });
-        engine = await loadLocalEngine((progress) => {
+        engine = await loadLocalEngine(model, (progress) => {
           setRun({
             status: 'loading-model',
             progress: progress.progress,
@@ -78,7 +94,7 @@ export function TenseWorkspace() {
   }
 
   function handleTextChange(value: string) {
-    setText(value);
+    onTextChange(value);
     if (run.status !== 'idle') {
       setRun({ status: 'idle' });
     }
@@ -97,9 +113,9 @@ export function TenseWorkspace() {
         <p className="eyebrow eyebrow--accent">Workspace</p>
         <h2 id="workspace-heading">Paste an English text</h2>
         <p className="section-intro">
-          Qwen3 4B reads the text locally, finds every finite verb group and
-          places it on the timeline below. Your first analysis loads the model
-          into GPU memory; later runs reuse it.
+          {model.displayName} reads the text locally, finds every finite verb
+          group and places it on the timeline below. Your first analysis with a
+          model loads it into GPU memory; later runs reuse it.
         </p>
       </div>
 
@@ -200,7 +216,7 @@ export function TenseWorkspace() {
           <div className="run-status__body">
             {run.status === 'loading-model' && (
               <>
-                <h3>Loading Qwen3 4B in your browser</h3>
+                <h3>Loading {model.displayName} in your browser</h3>
                 <p>
                   The first run copies the model into browser cache and GPU
                   memory. This can take a minute; later analyses start almost
@@ -215,9 +231,9 @@ export function TenseWorkspace() {
               <>
                 <h3>Analysing your text</h3>
                 <p>
-                  Qwen is finding finite verb groups and assigning tenses
-                  through a schema-constrained JSON response. This can take a
-                  few seconds on the first run.
+                  {model.displayName} is finding finite verb groups and
+                  assigning tenses through a schema-constrained JSON response.
+                  This can take a few seconds on the first run.
                 </p>
                 <ProgressBar />
               </>
@@ -232,9 +248,10 @@ export function TenseWorkspace() {
                 </h3>
                 <p>{run.message}</p>
                 <p className="run-status__hint">
-                  Check that <code>models/Qwen3-4B-q4f16_1-MLC/</code> is
-                  complete, then try again. If the model was running out of GPU
-                  memory, close other GPU-heavy tabs or restart the browser.
+                  Check that <code>{model.directory}/</code> is complete, then
+                  try again. If the model was running out of GPU memory, close
+                  other GPU-heavy tabs or try the other model in the selector
+                  above. You can also restart the browser.
                 </p>
               </>
             )}

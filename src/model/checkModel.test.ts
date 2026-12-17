@@ -1,11 +1,16 @@
 import { describe, expect, it } from 'vitest';
 import { checkLocalModel } from './checkModel';
 import {
-  MODEL_RUNTIME_FILE,
+  getModelDefinition,
   MODEL_TOKENIZER_FILES,
+  type ModelDefinition,
 } from './modelConfig';
 
 const BASE_URL = '/models/test-model';
+const DEFAULT_MODEL = getModelDefinition('Qwen3-4B-q4f16_1-MLC');
+const SMALL_MODEL = getModelDefinition('Qwen3-1.7B-q4f16_1-MLC');
+const TEST_MODEL: ModelDefinition = { ...DEFAULT_MODEL, baseUrl: BASE_URL };
+const MODEL_RUNTIME_FILE = DEFAULT_MODEL.runtimeFile;
 
 interface FakeModel {
   config?: string | null;
@@ -75,7 +80,7 @@ function createFetch(model: FakeModel) {
 describe('checkLocalModel', () => {
   it('reports a missing model when neither metadata file exists', async () => {
     const status = await checkLocalModel(
-      BASE_URL,
+      TEST_MODEL,
       createFetch({ config: null, ndarrayCache: null }),
     );
 
@@ -87,7 +92,7 @@ describe('checkLocalModel', () => {
 
   it('reports a ready model when metadata, tokenizers and shards exist', async () => {
     const status = await checkLocalModel(
-      BASE_URL,
+      TEST_MODEL,
       createFetch({
         config: '{}',
         shards: { 'params_shard_0.bin': 100, 'params_shard_1.bin': 250 },
@@ -103,7 +108,7 @@ describe('checkLocalModel', () => {
 
   it('reports incomplete when the config exists but shards are missing', async () => {
     const status = await checkLocalModel(
-      BASE_URL,
+      TEST_MODEL,
       createFetch({
         config: '{}',
         shards: { 'params_shard_0.bin': 100, 'params_shard_1.bin': 250 },
@@ -119,7 +124,7 @@ describe('checkLocalModel', () => {
 
   it('reports incomplete when a shard has the wrong size', async () => {
     const status = await checkLocalModel(
-      BASE_URL,
+      TEST_MODEL,
       createFetch({
         config: '{}',
         shards: { 'params_shard_0.bin': 100 },
@@ -138,7 +143,7 @@ describe('checkLocalModel', () => {
 
   it('accepts shards when the server omits content-length', async () => {
     const status = await checkLocalModel(
-      BASE_URL,
+      TEST_MODEL,
       createFetch({ config: '{}', omitContentLength: true }),
     );
 
@@ -147,7 +152,7 @@ describe('checkLocalModel', () => {
 
   it('reports missing tokenizer files as incomplete', async () => {
     const status = await checkLocalModel(
-      BASE_URL,
+      TEST_MODEL,
       createFetch({
         config: '{}',
         staticFiles: ['tokenizer.json', MODEL_RUNTIME_FILE],
@@ -162,7 +167,7 @@ describe('checkLocalModel', () => {
 
   it('reports a missing WebGPU runtime file as incomplete', async () => {
     const status = await checkLocalModel(
-      BASE_URL,
+      TEST_MODEL,
       createFetch({
         config: '{}',
         staticFiles: [...MODEL_TOKENIZER_FILES],
@@ -175,9 +180,38 @@ describe('checkLocalModel', () => {
     });
   });
 
+  it('checks the runtime file belonging to the selected 1.7B model', async () => {
+    const smallTestModel: ModelDefinition = {
+      ...SMALL_MODEL,
+      baseUrl: BASE_URL,
+    };
+    const withSmallRuntime = await checkLocalModel(
+      smallTestModel,
+      createFetch({
+        config: '{}',
+        staticFiles: [...MODEL_TOKENIZER_FILES, SMALL_MODEL.runtimeFile],
+      }),
+    );
+
+    expect(withSmallRuntime.state).toBe('ready');
+
+    const withLargeRuntimeOnly = await checkLocalModel(
+      smallTestModel,
+      createFetch({
+        config: '{}',
+        staticFiles: [...MODEL_TOKENIZER_FILES, DEFAULT_MODEL.runtimeFile],
+      }),
+    );
+
+    expect(withLargeRuntimeOnly).toEqual({
+      state: 'incomplete',
+      missing: [SMALL_MODEL.runtimeFile],
+    });
+  });
+
   it('reports a missing ndarray cache as incomplete when the config exists', async () => {
     const status = await checkLocalModel(
-      BASE_URL,
+      TEST_MODEL,
       createFetch({ config: '{}', ndarrayCache: null }),
     );
 
@@ -189,7 +223,7 @@ describe('checkLocalModel', () => {
 
   it('returns an error for malformed JSON', async () => {
     const status = await checkLocalModel(
-      BASE_URL,
+      TEST_MODEL,
       createFetch({ config: '{}', ndarrayCache: '{not json' }),
     );
 
@@ -200,7 +234,7 @@ describe('checkLocalModel', () => {
   });
 
   it('returns an error when the server responds with a non-404 failure', async () => {
-    const status = await checkLocalModel(BASE_URL, async () =>
+    const status = await checkLocalModel(TEST_MODEL, async () =>
       new Response('boom', { status: 500 }),
     );
 
